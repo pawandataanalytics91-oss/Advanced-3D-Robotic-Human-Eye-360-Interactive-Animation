@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Robotic Eye - AI Diagnostics</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { background: #020610; color: #e0f2fe; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; height: 100vh; touch-action: none; }
+  
+  #canvas-container { position: absolute; inset: 0; z-index: 1; }
+  #labels-container { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+  
+  .label-marker { position: absolute; transform: translate(-50%, -50%); transition: opacity 0.2s; pointer-events: none; }
+  .label-dot { width: 12px; height: 12px; background: #22d3ee; border-radius: 50%; box-shadow: 0 0 10px #22d3ee; position: absolute; top: 0; left: 0; cursor: pointer; pointer-events: auto; border: 2px solid #fff; }
+  .label-line { position: absolute; width: 25px; height: 2px; background: linear-gradient(90deg, #22d3ee, transparent); top: 5px; left: 6px; }
+  .label-text { position: absolute; left: 32px; top: -6px; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-shadow: 0 2px 4px rgba(0,0,0,0.9); white-space: nowrap; cursor: pointer; pointer-events: auto; background: rgba(2, 6, 16, 0.8); padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(34,211,238,0.4); }
+  .label-text:hover, .label-text:active { background: rgba(34,211,238,0.3); }
+
+  .glass-panel { background: rgba(10, 20, 40, 0.75); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(34, 211, 238, 0.2); border-radius: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); }
+
+  header { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); z-index: 10; padding: 10px 20px; display: flex; align-items: center; gap: 10px; width: 90%; max-width: 600px; justify-content: space-between; }
+  header h1 { font-size: 0.9rem; font-weight: 700; letter-spacing: 1px; color: #fff; }
+  header h1 span { color: #22d3ee; }
+  .header-btns { display: flex; gap: 8px; }
+  .icon-btn { background: rgba(34,211,238,0.1); border: 1px solid rgba(34,211,238,0.3); color: #22d3ee; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.2s; }
+  .icon-btn:hover, .icon-btn:active { background: rgba(34,211,238,0.3); }
+  .icon-btn.active { background: #22d3ee; color: #020610; }
+
+  #info-panel { position: absolute; top: 50%; left: 15px; transform: translateY(-50%); z-index: 10; width: 280px; padding: 20px; display: none; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+  #info-panel.visible { display: flex; animation: slideIn 0.3s ease; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(-50%) translateX(-20px); } to { opacity: 1; transform: translateY(-50%) translateX(0); } }
+  #info-panel h2 { font-size: 1.1rem; color: #22d3ee; }
+  #info-panel .tag { font-size: 0.65rem; color: #34d399; letter-spacing: 1px; text-transform: uppercase; }
+  #info-panel p { font-size: 0.8rem; line-height: 1.5; color: #cbd5e1; }
+  .info-detail { background: rgba(34,211,238,0.05); border-left: 3px solid #22d3ee; padding: 8px; border-radius: 4px; margin-top: 4px; }
+  .info-detail b { color: #22d3ee; font-size: 0.7rem; display: block; margin-bottom: 2px; }
+  .info-detail span { color: #e2e8f0; font-size: 0.75rem; }
+  .close-info { position: absolute; top: 10px; right: 12px; background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 1.2rem; }
+
+  #controls { position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%); z-index: 10; padding: 10px 15px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 95%; }
+  .ctrl-btn { background: rgba(34, 211, 238, 0.1); border: 1px solid rgba(34,211,238,0.3); color: #22d3ee; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.5px; transition: all 0.2s; white-space: nowrap; }
+  .ctrl-btn:hover, .ctrl-btn:active { background: rgba(34,211,238,0.25); }
+  .ctrl-btn.active { background: rgba(34,211,238,0.4); color: #fff; border-color: #22d3ee; }
+
+  /* Diagnostic Modal */
+  #diag-modal { position: fixed; inset: 0; z-index: 100; background: rgba(2,6,16,0.95); backdrop-filter: blur(10px); display: none; flex-direction: column; padding: 20px; overflow-y: auto; }
+  #diag-modal.visible { display: flex; animation: fadeIn 0.3s; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid rgba(34,211,238,0.2); padding-bottom: 15px; }
+  .modal-header h2 { color: #22d3ee; font-size: 1.2rem; letter-spacing: 1px; }
+  .modal-tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+  .tab-btn { flex: 1; min-width: 100px; padding: 10px; background: rgba(34,211,238,0.1); border: 1px solid rgba(34,211,238,0.3); color: #22d3ee; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: center; }
+  .tab-btn.active { background: #22d3ee; color: #020610; }
+  .tab-content { display: none; flex: 1; flex-direction: column; align-items: center; }
+  .tab-content.active { display: flex; }
+
+  /* Snellen Chart */
+  .snellen-chart { background: #fff; padding: 20px; border-radius: 10px; width: 100%; max-width: 500px; color: #000; text-align: center; }
+  .snellen-row { margin: 10px 0; font-family: 'Arial', sans-serif; font-weight: bold; letter-spacing: 5px; }
+  
+  /* Vision Simulator */
+  .sim-container { width: 100%; max-width: 500px; text-align: center; }
+  .sim-text { font-size: 2rem; color: #fff; margin: 20px 0; transition: filter 0.3s; }
+  .sim-slider { width: 100%; margin: 20px 0; accent-color: #22d3ee; }
+
+  /* Color Blindness */
+  .ishihara-plate { width: 200px; height: 200px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 4rem; font-weight: bold; color: #fff; margin: 20px; position: relative; overflow: hidden; }
+
+  /* Mobile Optimizations */
+  @media (max-width: 768px) {
+    header { top: 10px; padding: 8px 12px; }
+    header h1 { font-size: 0.75rem; }
+    #info-panel { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: 100%; max-height: 45vh; border-radius: 20px 20px 0 0; border-bottom: none; animation: slideUp 0.3s ease; }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    #info-panel.visible { transform: translateY(0); }
+    #controls { bottom: 10px; padding: 8px; gap: 6px; }
+    .ctrl-btn { padding: 6px 10px; font-size: 0.65rem; }
+    .label-text { font-size: 8px; padding: 2px 5px; left: 20px; }
+    .label-line { width: 15px; left: 7px; }
+    .label-dot { width: 10px; height: 10px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div id="labels-container"></div>
+
+<header class="glass-panel">
+  <h1>◉ ROBO-OCULAR <span>AI</span></h1>
+  <div class="header-btns">
+    <button class="icon-btn active" id="btn-voice" title="Toggle Voice">🔊</button>
+    <button class="icon-btn" id="btn-tools" title="Diagnostic Tools">🩺</button>
+  </div>
+</header>
+
+<div id="info-panel" class="glass-panel">
+  <button class="close-info" id="closeInfo">✕</button>
+  <div class="tag" id="info-tag">// ANATOMICAL STRUCTURE</div>
+  <h2 id="info-name">Select a Part</h2>
+  <p id="info-desc">Click on any label or 3D part.</p>
+  <div id="info-details"></div>
+</div>
+
+<div id="controls" class="glass-panel">
+  <button class="ctrl-btn" id="btn-labels">🏷️ Labels</button>
+  <button class="ctrl-btn" id="btn-xray">🩻 X-Ray</button>
+  <button class="ctrl-btn active" id="btn-robot">🤖 Robot</button>
+  <button class="ctrl-btn active" id="btn-scan">📡 Scan</button>
+  <button class="ctrl-btn" id="btn-reset">↺ Reset</button>
+</div>
+
+<!-- Diagnostic Tools Modal -->
+<div id="diag-modal" class="glass-panel">
+  <div class="modal-header">
+    <h2>🩺 DIAGNOSTIC TOOLS</h2>
+    <button class="icon-btn" id="close-modal">✕</button>
+  </div>
+  <div class="modal-tabs">
+    <div class="tab-btn active" data-tab="snellen">Snellen Chart</div>
+    <div class="tab-btn" data-tab="simulator">Vision Sim</div>
+    <div class="tab-btn" data-tab="color">Color Test</div>
+  </div>
+
+  <div class="tab-content active" id="tab-snellen">
+    <div class="snellen-chart">
+      <h3 style="color:#000; margin-bottom:15px;">Standard Snellen Chart</h3>
+      <div class="snellen-row" style="font-size: 80px;">E</div>
+      <div class="snellen-row" style="font-size: 60px;">F P</div>
+      <div class="snellen-row" style="font-size: 45px;">T O Z</div>
+      <div class="snellen-row" style="font-size: 35px;">L P E D</div>
+      <div class="snellen-row" style="font-size: 28px;">P E C F D</div>
+      <div class="snellen-row" style="font-size: 22px;">E D F C Z P</div>
+      <div class="snellen-row" style="font-size: 16px;">F E L O P Z D</div>
+      <p style="color:#555; font-size:0.8rem; margin-top:20px;">LogMAR: 0.0 (20/20) at bottom row. <br>Stand 6 meters (20 feet) away.</p>
+    </div>
+  </div>
+
+  <div class="tab-content" id="tab-simulator">
+    <div class="sim-container">
+      <h3 style="color:#22d3ee; margin-bottom:10px;">Vision Blur Simulator</h3>
+      <p style="color:#94a3b8; font-size:0.8rem; margin-bottom:20px;">Drag slider to simulate Myopia / Cataract</p>
+      <div class="sim-text" id="sim-text">E F P T O Z</div>
+      <input type="range" min="0" max="10" value="0" step="0.5" class="sim-slider" id="blur-slider">
+      <p style="color:#cbd5e1; font-size:0.9rem;">Blur Level: <span id="blur-val" style="color:#22d3ee; font-weight:bold;">0</span> / 10</p>
+    </div>
+  </div>
+
+  <div class="tab-content" id="tab-color">
+    <h3 style="color:#22d3ee; margin-bottom:10px;">Ishihara Color Vision Test</h3>
+    <p style="color:#94a3b8; font-size:0.8rem; margin-bottom:20px;">What number do you see?</p>
+    <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:20px;">
+      <div class="ishihara-plate" style="background: radial-gradient(circle, #d97757 30%, #8b3a3a 70%);">12</div>
+      <div class="ishihara-plate" style="background: radial-gradient(circle, #34d399 30%, #0d4f4a 70%);">8</div>
+      <div class="ishihara-plate" style="background: radial-gradient(circle, #fbbf24 30%, #8b5a00 70%);">6</div>
+    </div>
+    <p style="color:#cbd5e1; font-size:0.8rem; margin-top:20px; text-align:center;">Normal vision: 12, 8, 6<br>Red-Green deficiency might see different numbers.</p>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+// --- 1. Scene Setup ---
+const container = document.getElementById('canvas-container');
+const labelsContainer = document.getElementById('labels-container');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x020610, 0.015);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(0, 0, 35);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.0;
+controls.enablePan = false;
+
+// --- 2. Lighting ---
+scene.add(new THREE.AmbientLight(0x404060, 0.8));
+const mainLight = new THREE.DirectionalLight(0xffffff, 1.5);
+mainLight.position.set(10, 10, 20);
+scene.add(mainLight);
+const rimLight = new THREE.PointLight(0x22d3ee, 1.5, 50);
+rimLight.position.set(-10, 10, -10);
+scene.add(rimLight);
+
+// --- 3. Materials ---
+const matSclera = new THREE.MeshStandardMaterial({ color: 0xf0f4f8, roughness: 0.4, transparent: true, opacity: 0.9 });
+const matCornea = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, roughness: 0, clearcoat: 1.0 });
+const matLens = new THREE.MeshPhysicalMaterial({ color: 0xaaddff, transparent: true, opacity: 0.6, clearcoat: 0.8 });
+const matPupil = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const matVitreous = new THREE.MeshPhysicalMaterial({ color: 0xe0f7fa, transparent: true, opacity: 0.15 });
+const matRetina = new THREE.MeshStandardMaterial({ color: 0xd97757, roughness: 0.8, side: THREE.BackSide });
+const matChoroid = new THREE.MeshStandardMaterial({ color: 0x8b3a3a, roughness: 0.9, side: THREE.BackSide });
+const matOpticNerve = new THREE.MeshStandardMaterial({ color: 0xf5deb3, roughness: 0.7 });
+const matMetal = new THREE.MeshStandardMaterial({ color: 0x8899a6, roughness: 0.2, metalness: 0.9 });
+const matDarkMetal = new THREE.MeshStandardMaterial({ color: 0x2a3b4c, roughness: 0.3, metalness: 0.8 });
+const matGlow = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+
+function createIrisTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512; canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(256, 256, 50, 256, 256, 256);
+  grad.addColorStop(0, '#0a2a28'); grad.addColorStop(0.5, '#14a89e'); grad.addColorStop(1, '#0a4a48');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1;
+  for (let i = 0; i < 360; i += 3) {
+    const a = (i * Math.PI) / 180;
+    ctx.beginPath(); ctx.moveTo(256 + Math.cos(a)*60, 256 + Math.sin(a)*60);
+    ctx.lineTo(256 + Math.cos(a)*250, 256 + Math.sin(a)*250); ctx.stroke();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+const matIris = new THREE.MeshStandardMaterial({ map: createIrisTexture(), roughness: 0.6 });
+
+// --- 4. Anatomy Data ---
+const anatomyGroup = new THREE.Group();
+scene.add(anatomyGroup);
+const interactableObjects = [];
+const labelsData = [];
+
+const anatomyInfo = {
+  'Cornea': { tag: 'FRONT TRANSPARENT LAYER', desc: 'Provides 70% of focusing power. Protects inner structures.', details: [{b:'FUNCTION',s:'Refraction & Protection'},{b:'CLINICAL',s:'Keratitis, Astigmatism'}] },
+  'Iris': { tag: 'COLORED MUSCLE', desc: 'Controls pupil size to regulate light entry.', details: [{b:'FUNCTION',s:'Pupillary reflex'},{b:'CLINICAL',s:'Iritis, Heterochromia'}] },
+  'Pupil': { tag: 'LIGHT APERTURE', desc: 'Central opening. Dilates in dark, constricts in light.', details: [{b:'SIZE',s:'2-8mm dynamic'},{b:'CLINICAL',s:'Anisocoria'}] },
+  'Lens': { tag: 'FOCUSING STRUCTURE', desc: 'Changes shape to focus on near and far objects.', details: [{b:'FUNCTION',s:'Accommodation'},{b:'CLINICAL',s:'Cataracts, Presbyopia'}] },
+  'Retina': { tag: 'LIGHT-SENSITIVE LAYER', desc: 'Converts light into neural signals via rods and cones.', details: [{b:'CELLS',s:'120M rods, 6M cones'},{b:'CLINICAL',s:'Detachment, Diabetic Retinopathy'}] },
+  'Macula': { tag: 'CENTRAL VISION', desc: 'Small area for sharp, detailed central vision.', details: [{b:'FUNCTION',s:'High-acuity vision'},{b:'CLINICAL',s:'Macular Degeneration AMD'}] },
+  'Optic Disc': { tag: 'BLIND SPOT', desc: 'Where optic nerve exits. No photoreceptors here.', details: [{b:'FUNCTION',s:'Nerve exit'},{b:'CLINICAL',s:'Glaucoma cupping'}] },
+  'Optic Nerve': { tag: 'NEURAL PATHWAY', desc: 'Transmits visual signals to the brain.', details: [{b:'FIBERS',s:'1.2 million fibers'},{b:'CLINICAL',s:'Optic Neuritis'}] },
+  'Sclera': { tag: 'OUTER WHITE COAT', desc: 'Tough outer layer maintaining eye shape.', details: [{b:'COMPOSITION',s:'Collagen fibers'},{b:'CLINICAL',s:'Scleritis, Jaundice'}] },
+  'Choroid': { tag: 'VASCULAR LAYER', desc: 'Supplies blood and nutrients to the retina.', details: [{b:'FUNCTION',s:'Nutrient supply'},{b:'CLINICAL',s:'Choroidal Neovascularization'}] },
+  'Vitreous Body': { tag: 'INNER GEL FILLING', desc: 'Clear gel maintaining eye shape and pressure.', details: [{b:'COMPOSITION',s:'99 percent water'},{b:'CLINICAL',s:'Floaters, Detachment'}] },
+  'Ciliary Body': { tag: 'ACCOMMODATION MUSCLE', desc: 'Produces fluid and changes lens shape.', details: [{b:'FUNCTION',s:'Aqueous humor production'},{b:'CLINICAL',s:'Cyclitis'}] }
+};
+
+function createPart(name, geometry, material, pos, rot, scale) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(pos.x, pos.y, pos.z);
+  if(rot) mesh.rotation.set(rot.x, rot.y, rot.z);
+  if(scale) mesh.scale.set(scale.x, scale.y, scale.z);
+  mesh.userData = { name, ...anatomyInfo[name] };
+  anatomyGroup.add(mesh);
+  interactableObjects.push(mesh);
+  return mesh;
+}
+
+const parts = {};
+parts['Sclera'] = createPart('Sclera', new THREE.SphereGeometry(10, 64, 64), matSclera, {x:0,y:0,z:0});
+parts['Choroid'] = createPart('Choroid', new THREE.SphereGeometry(9.6, 64, 64), matChoroid, {x:0,y:0,z:0});
+parts['Retina'] = createPart('Retina', new THREE.SphereGeometry(9.3, 64, 64), matRetina, {x:0,y:0,z:0});
+parts['Vitreous Body'] = createPart('Vitreous Body', new THREE.SphereGeometry(9, 32, 32), matVitreous, {x:0,y:0,z:0});
+parts['Cornea'] = createPart('Cornea', new THREE.SphereGeometry(10.2, 64, 64, 0, Math.PI*2, 0, Math.PI/2.5), matCornea, {x:0,y:0,z:0});
+parts['Ciliary Body'] = createPart('Ciliary Body', new THREE.TorusGeometry(4.5, 1.2, 16, 64), new THREE.MeshStandardMaterial({color:0x8b4513}), {x:0,y:0,z:6}, {x:Math.PI/2,y:0,z:0});
+parts['Lens'] = createPart('Lens', new THREE.SphereGeometry(3.5, 32, 32), matLens, {x:0,y:0,z:7}, null, {x:1,y:1,z:0.4});
+parts['Iris'] = createPart('Iris', new THREE.CircleGeometry(4.8, 64), matIris, {x:0,y:0,z:9.8});
+parts['Pupil'] = createPart('Pupil', new THREE.CircleGeometry(1.8, 32), matPupil, {x:0,y:0,z:9.9});
+parts['Macula'] = createPart('Macula', new THREE.SphereGeometry(1.2, 32, 32), new THREE.MeshStandardMaterial({color:0xfbbf24, emissive:0xfbbf24, emissiveIntensity:0.4}), {x:0,y:0,z:-9});
+parts['Optic Disc'] = createPart('Optic Disc', new THREE.CircleGeometry(1.5, 32), new THREE.MeshStandardMaterial({color:0xffe4c4, side:THREE.DoubleSide}), {x:-3,y:0,z:-9.5}, {x:0,y:Math.PI/2,z:0});
+parts['Optic Nerve'] = createPart('Optic Nerve', new THREE.CylinderGeometry(1.8, 1.8, 12, 32), matOpticNerve, {x:-3,y:0,z:-15}, {x:0,y:0,z:Math.PI/2});
+
+// --- 5. Labels ---
+const isMobile = window.innerWidth < 768;
+let showLabels = !isMobile; // Hide on mobile by default
+
+Object.keys(parts).forEach(name => {
+  const el = document.createElement('div');
+  el.className = 'label-marker';
+  el.style.display = showLabels ? 'block' : 'none';
+  el.innerHTML = `<div class="label-dot"></div><div class="label-line"></div><div class="label-text">${name}</div>`;
+  const clickHandler = (e) => { e.stopPropagation(); showInfo(parts[name].userData); };
+  el.querySelector('.label-dot').addEventListener('click', clickHandler);
+  el.querySelector('.label-text').addEventListener('click', clickHandler);
+  labelsContainer.appendChild(el);
+  labelsData.push({ name, el, mesh: parts[name] });
+});
+
+// --- 6. Robotic Housing & Scan ---
+const robotGroup = new THREE.Group();
+scene.add(robotGroup);
+robotGroup.add(new THREE.Mesh(new THREE.TorusGeometry(13, 0.6, 16, 100), matMetal));
+robotGroup.add(new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.3, 16, 100), matDarkMetal));
+const gearRing = new THREE.Mesh(new THREE.TorusGeometry(14.5, 0.4, 8, 64), matDarkMetal);
+gearRing.rotation.x = Math.PI / 2; robotGroup.add(gearRing);
+for(let i=0; i<8; i++) {
+  const a = (i/8)*Math.PI*2;
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), i%2===0 ? matGlow : new THREE.MeshBasicMaterial({color:0x34d399}));
+  led.position.set(Math.cos(a)*13, Math.sin(a)*13, 0); robotGroup.add(led);
+}
+
+const scanGroup = new THREE.Group();
+scene.add(scanGroup);
+const scanPlane = new THREE.Mesh(new THREE.PlaneGeometry(25, 0.2), new THREE.MeshBasicMaterial({color:0x22d3ee, transparent:true, opacity:0.8, side:THREE.DoubleSide}));
+scanPlane.position.z = 12; scanGroup.add(scanPlane);
+
+// --- 7. AI Voice System ---
+let isVoiceEnabled = true;
+let voices = [];
+
+function loadVoices() {
+  voices = window.speechSynthesis.getVoices();
+}
+if (window.speechSynthesis) {
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices;
+}
+
+function speak(text) {
+  if (!isVoiceEnabled || !window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 1.0;
+  utterance.pitch = 1.0;
+  // Prefer a clear English voice
+  const preferred = voices.find(v => v.lang.includes('en') && (v.name.includes('Google') || v.name.includes('Microsoft')));
+  if (preferred) utterance.voice = preferred;
+  window.speechSynthesis.speak(utterance);
+}
+
+document.getElementById('btn-voice').onclick = function() {
+  isVoiceEnabled = !isVoiceEnabled;
+  this.classList.toggle('active', isVoiceEnabled);
+  this.textContent = isVoiceEnabled ? '🔊' : '🔇';
+  if(!isVoiceEnabled) window.speechSynthesis.cancel();
+};
+
+// --- 8. Interaction & Info Panel ---
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+window.addEventListener('click', (e) => {
+  if(e.target.closest('.glass-panel') || e.target.closest('.label-marker') || e.target.closest('#diag-modal')) return;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(interactableObjects);
+  if(hits.length > 0) showInfo(hits[0].object.userData);
+});
+
+function showInfo(data) {
+  document.getElementById('info-tag').textContent = '// ' + data.tag;
+  document.getElementById('info-name').textContent = data.name;
+  document.getElementById('info-desc').textContent = data.desc;
+  document.getElementById('info-details').innerHTML = data.details.map(d => `<div class="info-detail"><b>${d.b}</b><span>${d.s}</span></div>`).join('');
+  document.getElementById('info-panel').classList.add('visible');
+  
+  // AI Voice speaks the name and description
+  speak(`${data.name}. ${data.tag}. ${data.desc}`);
+}
+document.getElementById('closeInfo').onclick = () => {
+  document.getElementById('info-panel').classList.remove('visible');
+  window.speechSynthesis.cancel();
+};
+
+// --- 9. UI Controls ---
+let showXray = false, showRobot = true, showScan = true;
+
+document.getElementById('btn-labels').onclick = function() { 
+  showLabels = !showLabels; 
+  this.classList.toggle('active', showLabels); 
+  labelsData.forEach(l => l.el.style.display = showLabels ? 'block' : 'none');
+};
+document.getElementById('btn-xray').onclick = function() { 
+  showXray = !showXray; this.classList.toggle('active', showXray);
+  matSclera.opacity = showXray ? 0.1 : 0.9;
+  matCornea.opacity = showXray ? 0.1 : 0.3;
+  parts['Retina'].position.z = showXray ? 2 : 0;
+  parts['Choroid'].position.z = showXray ? 1.5 : 0;
+  parts['Vitreous Body'].position.z = showXray ? 1 : 0;
+};
+document.getElementById('btn-robot').onclick = function() { showRobot = !showRobot; this.classList.toggle('active', showRobot); robotGroup.visible = showRobot; };
+document.getElementById('btn-scan').onclick = function() { showScan = !showScan; this.classList.toggle('active', showScan); scanGroup.visible = showScan; };
+document.getElementById('btn-reset').onclick = () => { camera.position.set(0,0,35); controls.target.set(0,0,0); };
+
+// Diagnostic Modal
+const modal = document.getElementById('diag-modal');
+document.getElementById('btn-tools').onclick = () => { modal.classList.add('visible'); controls.autoRotate = false; };
+document.getElementById('close-modal').onclick = () => { modal.classList.remove('visible'); controls.autoRotate = true; };
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  };
+});
+
+// Vision Simulator
+const blurSlider = document.getElementById('blur-slider');
+const simText = document.getElementById('sim-text');
+const blurVal = document.getElementById('blur-val');
+blurSlider.oninput = function() {
+  const val = this.value;
+  blurVal.textContent = val;
+  simText.style.filter = `blur(${val * 0.8}px)`;
+};
+
+// --- 10. Animation Loop ---
+const clock = new THREE.Clock();
+let time = 0, scanTimer = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = clock.getDelta();
+  time += delta;
+  controls.update();
+
+  const vector = new THREE.Vector3();
+  labelsData.forEach(l => {
+    if(!showLabels) return;
+    l.mesh.getWorldPosition(vector);
+    vector.project(camera);
+    if(vector.z > 1) { l.el.style.display = 'none'; return; }
+    const x = (vector.x * .5 + .5) * window.innerWidth;
+    const y = (-(vector.y * .5) + .5) * window.innerHeight;
+    l.el.style.display = 'block';
+    l.el.style.transform = `translate(${x}px, ${y}px)`;
+  });
+
+  if(showScan) { scanTimer += delta * 2; scanPlane.position.y = Math.sin(scanTimer) * 12; }
+  if(showRobot) { gearRing.rotation.z = time * 0.5; }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>
